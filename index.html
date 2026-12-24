@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#008069">
+<title>AS Chat</title>
+<style>
+:root{--g:#008069;--bg:#fff;--wall:#efeae2;--in:#fff;--out:#d9fdd3;--tx:#111b21;--mu:#667781;--line:#e9edef}
+.dark{--g:#1f2c34;--bg:#111b21;--wall:#0b141a;--in:#202c33;--out:#005c4b;--tx:#e9edef;--mu:#8696a0;--line:#222d34}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+[hidden]{display:none!important}
+input,button,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:9px 14px}
+button{cursor:pointer}
+#auth{max-width:340px;margin:auto;padding:60px 20px;display:flex;flex-direction:column;gap:12px}
+h1{color:#00a884;text-align:center}
+#app{display:flex;height:100%}
+aside{width:340px;display:flex;flex-direction:column;border-inline-end:1px solid var(--line)}
+main{flex:1;display:flex;flex-direction:column;background:var(--wall);min-width:0}
+header{background:var(--g);color:#fff;padding:10px;display:flex;gap:8px;align-items:center;min-height:58px}
+header div{flex:1}
+header button,header select{background:transparent;border:0;color:#fff;padding:6px}
+option{color:#000}
+#search{margin:8px}
+#list,#msgs{flex:1;overflow:auto}
+.row{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.row small{display:block;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.new small{color:#00a884;font-weight:700}
+#msgs{padding:12px;display:flex;flex-direction:column;gap:4px}
+.m{max-width:78%;align-self:flex-start;background:var(--in);padding:6px 10px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.me{align-self:flex-end;background:var(--out)}
+.m img{max-width:100%;display:block;border-radius:6px}
+.m small{display:block;text-align:end;color:var(--mu);font-size:11px}
+.read{color:#53bdeb}
+form{display:flex;gap:6px;padding:8px}
+#text{flex:1;min-width:0}
+#back{display:none}
+@media(max-width:700px){aside{width:100%}main{display:none}.open aside{display:none}.open main{display:flex}#back{display:block}}
+</style>
+</head>
+<body>
+<div id="auth">
+  <h1>AS Chat</h1>
+  <input id="name" data-p="name">
+  <input id="email" type="email" data-p="email" dir="ltr">
+  <input id="pass" type="password" data-p="pass" dir="ltr">
+  <button id="login" data-t="login"></button>
+  <button id="signup" data-t="signup"></button>
+</div>
+<div id="app" hidden>
+  <aside>
+    <header>
+      <div><b>AS Chat</b></div>
+      <select id="lang"><option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option></select>
+      <button id="add" title="+">➕</button>
+      <button id="group">👥</button>
+      <button id="theme">🌓</button>
+      <button id="out">⎋</button>
+    </header>
+    <input id="search" data-p="search">
+    <div id="list"></div>
+  </aside>
+  <main>
+    <header><button id="back">✕</button><div><b id="title"></b><br><small id="status"></small></div></header>
+    <div id="msgs"></div>
+    <form id="send" hidden>
+      <button type="button" id="emoji">😊</button>
+      <button type="button" id="clip">📎</button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <input id="text" data-p="msg" autocomplete="off">
+      <button>➤</button>
+    </form>
+  </main>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ⬇️ الصق هنا بيانات مشروعك من Firebase
+const firebaseConfig = {
+  apiKey: "AIzaSyDL0iOI-tMs_rjRjZFuq3Gd4-yc-1BkuuY",
+  authDomain: "as-chat-75924.firebaseapp.com",
+  projectId: "as-chat-75924",
+  appId: "1:856422064386:web:e92f4ad28f22539dada21b"
+};
+// ⬆️
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth(), db = firebase.firestore();
+const $ = id => document.getElementById(id);
+const T = {
+ ar:{name:"الاسم",email:"الإيميل",pass:"كلمة السر",login:"دخول",signup:"حساب جديد",search:"بحث",msg:"اكتب رسالة",ask:"إيميل صاحبك",gname:"اسم المجموعة",members:"إيميلات الأعضاء (بينها فاصلة)",none:"مفيش حساب بالإيميل ده",on:"متصل الآن",off:"غير متصل"},
+ en:{name:"Name",email:"Email",pass:"Password",login:"Log in",signup:"Sign up",search:"Search",msg:"Message",ask:"Friend's email",gname:"Group name",members:"Member emails (comma separated)",none:"No account with that email",on:"online",off:"offline"},
+ fr:{name:"Nom",email:"E-mail",pass:"Mot de passe",login:"Connexion",signup:"Créer un compte",search:"Rechercher",msg:"Message",ask:"E-mail de votre ami",gname:"Nom du groupe",members:"E-mails des membres (séparés par des virgules)",none:"Aucun compte avec cet e-mail",on:"en ligne",off:"hors ligne"}
+};
+let L = localStorage.lang || "ar", me, users = {}, chats = [], cur, msgs = [], stopMsgs, stops = [], beat;
+
+function setLang(l){
+  L = localStorage.lang = $("lang").value = l;
+  document.documentElement.lang = l;
+  document.documentElement.dir = l === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = T[L][e.dataset.t]);
+  document.querySelectorAll("[data-p]").forEach(e => e.placeholder = T[L][e.dataset.p]);
+  draw();
+}
+const fail = e => alert(e.message);
+$("login").onclick = () => auth.signInWithEmailAndPassword($("email").value, $("pass").value).catch(fail);
+$("signup").onclick = async () => {
+  const name = $("name").value.trim();
+  if (!name) return $("name").focus();
+  try {
+    const c = await auth.createUserWithEmailAndPassword($("email").value, $("pass").value);
+    await db.doc("users/" + c.user.uid).set({name, email: c.user.email, seen: Date.now()}, {merge:true});
+  } catch(e) { fail(e); }
+};
+$("out").onclick = () => auth.signOut().then(() => location.reload());
+
+auth.onAuthStateChanged(u => {
+  stops.forEach(s => s()); stops = []; clearInterval(beat);
+  me = u; $("auth").hidden = !!u; $("app").hidden = !u;
+  if (!u) return;
+  const ping = () => db.doc("users/" + u.uid).set({email: u.email, seen: Date.now()}, {merge:true}).catch(fail);
+  ping(); beat = setInterval(() => { ping(); head(); }, 30000);
+  stops.push(db.collection("users").onSnapshot(s => { s.forEach(d => users[d.id] = d.data()); draw(); head(); }, fail));
+  stops.push(db.collection("chats").where("members","array-contains",u.uid).onSnapshot(s => {
+    chats = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => b.updated - a.updated);
+    draw(); drawMsgs(); markRead();
+  }, fail));
+});
+
+const other = c => c.members.find(m => m !== me.uid) || me.uid;
+const title = c => c.name || users[other(c)]?.name || "…";
+function draw(){
+  if (!me) return;
+  const q = $("search").value.toLowerCase();
+  $("list").replaceChildren(...chats.filter(c => title(c).toLowerCase().includes(q)).map(c => {
+    const d = document.createElement("div"), b = document.createElement("b"), s = document.createElement("small");
+    d.className = "row" + (c.updated > (c.read?.[me.uid] || 0) ? " new" : "");
+    b.textContent = title(c); s.textContent = c.lastText || "";
+    d.append(b, s); d.onclick = () => openChat(c.id);
+    return d;
+  }));
+}
+function head(){
+  const c = chats.find(c => c.id === cur); if (!c) return;
+  $("title").textContent = title(c);
+  $("status").textContent = c.name ? c.members.map(m => users[m]?.name).join("، ")
+    : T[L][Date.now() - (users[other(c)]?.seen || 0) < 70000 ? "on" : "off"];
+}
+function openChat(id){
+  cur = id; msgs = []; stopMsgs?.();
+  $("app").classList.add("open"); $("send").hidden = false;
+  head(); drawMsgs(); markRead();
+  stopMsgs = db.collection(`chats/${id}/msgs`).orderBy("t").limitToLast(100).onSnapshot(s => {
+    msgs = s.docs.map(d => d.data()); drawMsgs(); markRead();
+    $("msgs").scrollTop = 1e9;
+  }, e => console.warn(e));
+  stops.push(stopMsgs);
+}
+function markRead(){
+  const c = chats.find(c => c.id === cur);
+  if (c && !document.hidden && c.updated > (c.read?.[me.uid] || 0))
+    db.doc("chats/" + cur).update({["read." + me.uid]: Date.now()});
+}
+document.addEventListener("visibilitychange", markRead);
+function drawMsgs(){
+  const c = chats.find(c => c.id === cur); if (!c) return;
+  head();
+  $("msgs").replaceChildren(...msgs.map(m => {
+    const d = document.createElement("div"), mine = m.from === me.uid, s = document.createElement("small");
+    d.className = "m" + (mine ? " me" : "");
+    if (c.name && !mine) { const b = document.createElement("b"); b.textContent = (users[m.from]?.name || "") + "\n"; d.append(b); }
+    if (m.img) { const i = new Image(); i.src = m.img; d.append(i); }
+    d.append(m.text || "");
+    s.textContent = new Date(m.t).toLocaleTimeString(L, {hour:"2-digit", minute:"2-digit"});
+    if (mine) {
+      const seen = c.members.every(x => x === me.uid || (c.read?.[x] || 0) >= m.t);
+      const k = document.createElement("span"); k.textContent = " ✓✓"; if (seen) k.className = "read"; s.append(k);
+    }
+    d.append(s); return d;
+  }));
+}
+async function send(data){
+  const t = Date.now(), ref = db.doc("chats/" + cur);
+  try {
+    await ref.collection("msgs").add({...data, from: me.uid, t});
+    await ref.update({lastText: data.text || "📷", updated: t, ["read." + me.uid]: t});
+  } catch(e) { fail(e); }
+}
+$("send").onsubmit = e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (text) { $("text").value = ""; send({text}); }
+};
+$("emoji").onclick = () => { $("text").value += ["😊","😂","❤️","👍","🙏","🔥"][Math.random()*6|0]; $("text").focus(); };
+$("clip").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = await createImageBitmap(f), k = Math.min(1, 800 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas");
+  cv.width = img.width * k; cv.height = img.height * k;
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  send({img: cv.toDataURL("image/jpeg", .6)});
+  e.target.value = "";
+};
+async function find(email){
+  const s = await db.collection("users").where("email","==",email.trim().toLowerCase()).get();
+  if (s.empty) throw new Error(T[L].none + ": " + email);
+  return s.docs[0].id;
+}
+async function newChat(isGroup){
+  try {
+    const name = isGroup ? prompt(T[L].gname) : "";
+    if (isGroup && !name) return;
+    const input = prompt(T[L][isGroup ? "members" : "ask"]); if (!input) return;
+    const ids = await Promise.all(input.split(/[,،]/).map(find));
+    const members = [...new Set([me.uid, ...ids])].sort();
+    const ref = isGroup ? db.collection("chats").doc() : db.doc("chats/" + members.join("_"));
+    if (!chats.some(c => c.id === ref.id))
+      await ref.set({members, updated: Date.now(), ...(isGroup && {name})}, {merge:true});
+    openChat(ref.id);
+  } catch(e) { fail(e); }
+}
+$("add").onclick = () => newChat(false);
+$("group").onclick = () => newChat(true);
+$("search").oninput = draw;
+$("lang").onchange = e => setLang(e.target.value);
+$("theme").onclick = () => localStorage.dark = document.body.classList.toggle("dark") ? 1 : "";
+$("back").onclick = () => { $("app").classList.remove("open"); stopMsgs?.(); cur = null; $("send").hidden = true; };
+document.body.classList.toggle("dark", !!localStorage.dark);
+setLang(L);
+</script>
+</body>
+</html>
